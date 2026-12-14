@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Cart - ShopEasy{% endblock %}
+{% block content %}
+<h4 class="mb-3">Shopping Cart</h4>
+<div id="box"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function load() {
+  if (!requireLogin()) return;
+  try { render(await apiFetch("/cart/")); } catch (e) { toast(errMsg(e), "danger"); }
+}
+function render(c) {
+  const box = document.getElementById("box");
+  if (!c.items.length) { box.innerHTML = '<div class="alert alert-info">Your cart is empty. <a href="/products/">Continue shopping</a></div>'; updateCartBadge(); return; }
+  box.innerHTML = `<div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th></th><th>Product</th><th>Price</th><th style="width:150px">Qty</th><th>Subtotal</th><th></th></tr></thead><tbody>
+    ${c.items.map(i => `<tr>
+      <td><img class="cart-img" src="${esc(i.product.image || PLACEHOLDER)}"></td>
+      <td><a href="/product/?id=${i.product.id}" class="text-decoration-none">${esc(i.product.name)}</a></td>
+      <td>${money(i.product.price)}</td>
+      <td><div class="input-group input-group-sm">
+        <button class="btn btn-outline-secondary" onclick="setQty(${i.id}, ${i.quantity - 1})">-</button>
+        <input class="form-control text-center" value="${i.quantity}" readonly>
+        <button class="btn btn-outline-secondary" onclick="setQty(${i.id}, ${i.quantity + 1})">+</button></div></td>
+      <td>${money(i.subtotal)}</td>
+      <td><button class="btn btn-sm btn-outline-danger" onclick="removeItem(${i.id})"><i class="bi bi-trash"></i></button></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="card-footer d-flex justify-content-between align-items-center">
+      <button class="btn btn-link text-danger" onclick="clearCart()">Clear cart</button>
+      <div><span class="fs-5 me-3">Total: <strong>${money(c.total)}</strong></span><a href="/checkout/" class="btn btn-success">Checkout</a></div>
+    </div></div>`;
+  updateCartBadge();
+}
+async function setQty(id, q) {
+  if (q < 1) return removeItem(id);
+  try { render(await apiFetch(`/cart/items/${id}/`, { method: "PATCH", body: JSON.stringify({ quantity: q }) })); } catch (e) { toast(errMsg(e), "danger"); }
+}
+async function removeItem(id) { try { render(await apiFetch(`/cart/items/${id}/`, { method: "DELETE" })); } catch (e) { toast(errMsg(e), "danger"); } }
+async function clearCart() { if (confirm("Clear the whole cart?")) try { render(await apiFetch("/cart/clear/", { method: "DELETE" })); } catch (e) { toast(errMsg(e), "danger"); } }
+load();
+</script>
+{% endblock %}

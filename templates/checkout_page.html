@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Checkout - Vishwa Shop{% endblock %}
+{% block content %}
+<h4 class="mb-3">Checkout</h4>
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6>1. Delivery address</h6>
+                <div id="addr-list" class="mb-2"></div>
+                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#new-addr">+
+                    Add new address</button>
+                <div class="collapse mt-3" id="new-addr">
+                    <div class="row g-2">
+                        <div class="col-md-6"><input id="a-name" class="form-control" placeholder="Full name"></div>
+                        <div class="col-md-6"><input id="a-phone" class="form-control" placeholder="Phone (10 digits)">
+                        </div>
+                        <div class="col-12"><input id="a-line1" class="form-control" placeholder="Address line 1"></div>
+                        <div class="col-12"><input id="a-line2" class="form-control"
+                                placeholder="Address line 2 (optional)"></div>
+                        <div class="col-md-4"><input id="a-city" class="form-control" placeholder="City"></div>
+                        <div class="col-md-4"><input id="a-state" class="form-control" placeholder="State"></div>
+                        <div class="col-md-4"><input id="a-pin" class="form-control" placeholder="Pincode (6 digits)">
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-sm mt-2" onclick="saveAddress()">Save address</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-body">
+                <h6>2. Order summary</h6>
+                <div id="summary"></div>
+                <h6 class="mt-3">3. Payment method</h6>
+                <div class="form-check"><input class="form-check-input" type="radio" name="pm" id="pm-cod" value="cod"
+                        checked><label class="form-check-label" for="pm-cod">Cash on Delivery</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="pm" id="pm-online"
+                        value="online"><label class="form-check-label" for="pm-online">Pay online (Razorpay)</label>
+                </div>
+                <button id="pay-btn" class="btn btn-success w-100 mt-3" onclick="placeOrder()" disabled><i
+                        class="bi bi-bag-check"></i> <span id="pay-label">Place order (Cash on Delivery)</span></button>
+                <small class="text-muted d-block mt-2">Online payments are secured by Razorpay (test mode).</small>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+    /* /checkout/?buy=<product_id>&qty=<n>  -> "Buy now": only that product
+       /checkout/                           -> whole cart                     */
+    const params = new URLSearchParams(location.search);
+    const buyId = params.get("buy");
+    let buyQty = Math.max(1, parseInt(params.get("qty")) || 1);
+    let buyProduct = null, cart = null, addresses = [];
+    const v = id => document.getElementById(id).value.trim();
+
+    document.querySelectorAll('input[name="pm"]').forEach(r => r.addEventListener("change", () => {
+        document.getElementById("pay-label").textContent =
+            document.getElementById("pm-cod").checked ? "Place order (Cash on Delivery)" : "Place order & Pay online";
+    }));
+
+    async function load() {
+        if (!requireLogin()) return;
+        try {
+            if (buyId) {
+                [buyProduct, addresses] = await Promise.all([apiFetch("/products/" + encodeURIComponent(buyId) + "/"), apiFetch("/addresses/")]);
+                buyQty = Math.min(buyQty, Math.max(1, buyProduct.stock));
+            } else {
+                [cart, addresses] = await Promise.all([apiFetch("/cart/"), apiFetch("/addresses/")]);
+            }
+            renderSummary(); renderAddresses();
+        } catch (e) {
+            document.getElementById("summary").innerHTML = `<div class="alert alert-danger mb-0">${esc(e.status === 404 ? "Product not found." : errMsg(e))}</div>`;
+        }
+    }
+
+    function renderSummary() {
+        const s = document.getElementById("summary");
+        const btn = document.getElementById("pay-btn");
+
+        /* ---- Buy now: only this product (with quantity - / +) ---- */
+        if (buyProduct) {
+            if (buyProduct.stock < 1) {
+                s.innerHTML = '<div class="alert alert-danger mb-0">This product is out of stock.</div>';
+                btn.disabled = true; return;
+            }
+            const total = Number(buyProduct.price) * buyQty;
+            s.innerHTML = `<div class="d-flex align-items-center gap-3 py-2 border-bottom">
+        <img class="cart-img" src="${esc(buyProduct.image || PLACEHOLDER)}" alt="">
+        <div class="flex-grow-1">
+          <div class="fw-semibold">${esc(buyProduct.name)}</div>
+          <small class="text-muted">${esc(buyProduct.category_name || "")}</small><br>
+          <small class="text-muted">${money(buyProduct.price)} each &middot; ${buyProduct.stock} in stock</small>
+        </div>
+        <div>${money(total)}</div>
+      </div>
+      <div class="d-flex justify-content-between fs-5 mt-2"><strong>Total</strong><strong>${money(total)}</strong></div>
+      <div class="d-flex justify-content-between align-items-center mt-2">
+        <span class="text-muted">Quantity</span>
+        <div class="input-group" style="width:140px">
+          <button class="btn btn-outline-secondary" type="button" onclick="changeBuyQty(-1)">-</button>
+          <input class="form-control text-center fw-semibold" value="${buyQty}" readonly>
+          <button class="btn btn-outline-secondary" type="button" onclick="changeBuyQty(1)">+</button>
+        </div>
+      </div>`;
+            btn.disabled = false; return;
+        }
+
+        /* ---- Normal checkout from the cart ---- */
+        if (!cart.items.length) {
+            s.innerHTML = '<div class="alert alert-info mb-0">Cart is empty. <a href="/products/">Shop now</a></div>';
+            btn.disabled = true; updateCartBadge(); return;
+        }
+        s.innerHTML = cart.items.map(i => `<div class="py-2 border-bottom">
+      <div class="d-flex justify-content-between"><span class="fw-semibold">${esc(i.product.name)}</span><span>${money(i.subtotal)}</span></div>
+      <div class="d-flex justify-content-between align-items-center mt-1">
+        <div class="input-group input-group-sm" style="width:120px">
+          <button class="btn btn-outline-secondary" type="button" onclick="setQty(${i.id}, ${i.quantity - 1})">-</button>
+          <input class="form-control text-center" value="${i.quantity}" readonly>
+          <button class="btn btn-outline-secondary" type="button" onclick="setQty(${i.id}, ${i.quantity + 1})">+</button>
+        </div>
+        <small class="text-muted">${money(i.product.price)} each</small>
+        <button class="btn btn-sm btn-outline-danger" type="button" onclick="removeItem(${i.id})"><i class="bi bi-trash"></i></button>
+      </div></div>`).join("")
+            + `<div class="d-flex justify-content-between fs-5 mt-2"><strong>Total</strong><strong>${money(cart.total)}</strong></div>`;
+        btn.disabled = false; updateCartBadge();
+    }
+
+    /* Buy now: quantity - / + */
+    function changeBuyQty(delta) {
+        const n = buyQty + delta;
+        if (n < 1) return;
+        if (n > buyProduct.stock) { toast(`Only ${buyProduct.stock} unit(s) in stock.`, "warning"); return; }
+        if (n > 100) { toast("Maximum 100 units per order.", "warning"); return; }
+        buyQty = n;
+        history.replaceState(null, "", `/checkout/?buy=${buyProduct.id}&qty=${buyQty}`);
+        renderSummary();
+    }
+
+    /* Cart checkout: quantity - / + */
+    async function setQty(itemId, qty) {
+        if (qty < 1) return removeItem(itemId);
+        try { cart = await apiFetch(`/cart/items/${itemId}/`, { method: "PATCH", body: JSON.stringify({ quantity: qty }) }); renderSummary(); }
+        catch (e) { toast(errMsg(e), "danger"); }
+    }
+
+    async function removeItem(itemId) {
+        try { cart = await apiFetch(`/cart/items/${itemId}/`, { method: "DELETE" }); renderSummary(); }
+        catch (e) { toast(errMsg(e), "danger"); }
+    }
+
+    function renderAddresses() {
+        const el = document.getElementById("addr-list");
+        if (!addresses.length) { el.innerHTML = '<div class="text-muted">No saved address. Please add one.</div>'; return; }
+        el.innerHTML = addresses.map(a => `<div class="form-check border rounded p-2 ps-4 mb-2">
+    <input class="form-check-input" type="radio" name="addr" id="ad${a.id}" value="${a.id}" ${a.is_default ? "checked" : ""}>
+    <label class="form-check-label" for="ad${a.id}"><strong>${esc(a.full_name)}</strong><br>${esc(a.line1)} ${esc(a.line2)}<br>${esc(a.city)}, ${esc(a.state)} - ${esc(a.pincode)}<br>${esc(a.phone)}</label></div>`).join("");
+    }
+
+    async function saveAddress() {
+        const body = { full_name: v("a-name"), phone: v("a-phone"), line1: v("a-line1"), line2: v("a-line2"), city: v("a-city"), state: v("a-state"), pincode: v("a-pin") };
+        try { await apiFetch("/addresses/", { method: "POST", body: JSON.stringify(body) }); toast("Address saved"); addresses = await apiFetch("/addresses/"); renderAddresses(); }
+        catch (e) { toast(errMsg(e), "danger"); }
+    }
+
+    async function placeOrder() {
+        const sel = document.querySelector('input[name="addr"]:checked');
+        if (!sel) { toast("Please select a delivery address.", "warning"); return; }
+        const btn = document.getElementById("pay-btn"); btn.disabled = true;
+        const body = { address_id: parseInt(sel.value) };
+        if (buyProduct) { body.product_id = buyProduct.id; body.quantity = buyQty; }
+        try {
+            const order = await apiFetch("/orders/", { method: "POST", body: JSON.stringify(body) });
+            updateCartBadge();
+            if (document.getElementById("pm-cod").checked) {
+                await apiFetch(`/orders/${order.id}/cod/`, { method: "POST" });
+                toast("Order placed! Pay cash on delivery.");
+                setTimeout(() => (location.href = "/orders/"), 1200);
+            } else {
+                await startPayment(order.id);
+            }
+        } catch (e) { toast(errMsg(e), "danger"); btn.disabled = false; }
+    }
+    load();
+</script>
+{% endblock %}

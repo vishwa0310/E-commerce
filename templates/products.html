@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Products - ShopEasy{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-lg-3 mb-3">
+    <div class="card"><div class="card-body">
+      <h6>Filters</h6>
+      <input id="f-search" class="form-control mb-2" placeholder="Search...">
+      <select id="f-cat" class="form-select mb-2"><option value="">All categories</option></select>
+      <div class="input-group mb-2"><input id="f-min" type="number" min="0" class="form-control" placeholder="Min ₹"><input id="f-max" type="number" min="0" class="form-control" placeholder="Max ₹"></div>
+      <select id="f-sort" class="form-select mb-2">
+        <option value="-created_at">Newest</option><option value="price">Price: low to high</option>
+        <option value="-price">Price: high to low</option><option value="name">Name A-Z</option>
+      </select>
+      <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="f-stock"><label class="form-check-label" for="f-stock">In stock only</label></div>
+      <button class="btn btn-primary w-100" onclick="load(1)">Apply</button>
+      <button class="btn btn-link w-100" onclick="resetFilters()">Reset</button>
+    </div></div>
+  </div>
+  <div class="col-lg-9">
+    <div class="d-flex justify-content-between mb-2"><h4>Products</h4><span id="count" class="text-muted"></span></div>
+    <div id="grid" class="row g-3"></div>
+    <nav class="mt-4"><ul class="pagination justify-content-center" id="pager"></ul></nav>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let page = 1;
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+async function init() {
+  await loadWishIds();
+  try {
+    const cats = await apiFetch("/categories/");
+    $("f-cat").innerHTML += cats.map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join("");
+  } catch {}
+  $("f-search").value = params.get("search") || "";
+  $("f-cat").value = params.get("category") || "";
+  $("f-search").addEventListener("keydown", e => { if (e.key === "Enter") load(1); });
+  load(1);
+}
+
+async function load(p) {
+  page = p;
+  const q = new URLSearchParams({ page: p, ordering: $("f-sort").value });
+  if ($("f-search").value.trim()) q.set("search", $("f-search").value.trim());
+  if ($("f-cat").value) q.set("category", $("f-cat").value);
+  if ($("f-min").value) q.set("min_price", $("f-min").value);
+  if ($("f-max").value) q.set("max_price", $("f-max").value);
+  if ($("f-stock").checked) q.set("in_stock", "true");
+  try {
+    const d = await apiFetch("/products/?" + q);
+    $("count").textContent = d.count + " item(s)";
+    $("grid").innerHTML = d.results.map(productCard).join("") || '<div class="text-muted">No products found.</div>';
+    const pages = Math.ceil(d.count / 12);
+    $("pager").innerHTML = Array.from({ length: pages }, (_, i) => `<li class="page-item ${i + 1 === p ? "active" : ""}"><a class="page-link" href="#" onclick="load(${i + 1});return false;">${i + 1}</a></li>`).join("");
+  } catch (e) { toast(errMsg(e), "danger"); }
+}
+function resetFilters() { ["f-search", "f-min", "f-max"].forEach(i => $(i).value = ""); $("f-cat").value = ""; $("f-stock").checked = false; $("f-sort").value = "-created_at"; load(1); }
+init();
+</script>
+{% endblock %}

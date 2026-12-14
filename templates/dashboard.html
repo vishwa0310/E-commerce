@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard - ShopEasy{% endblock %}
+{% block content %}
+<h4 class="mb-3">Admin Dashboard</h4>
+<div id="stats" class="row g-3 mb-4"></div>
+<div class="row g-4 mb-4">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h6>Orders by status</h6><div id="by-status"></div><hr><h6>Low stock (5 or less)</h6><div id="low"></div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body">
+    <h6>Add category</h6>
+    <div class="input-group mb-3"><input id="c-name" class="form-control" placeholder="Category name"><button class="btn btn-primary" onclick="addCategory()">Add</button></div>
+    <h6>Add product</h6>
+    <div class="row g-2">
+      <div class="col-12"><input id="n-name" class="form-control" placeholder="Product name"></div>
+      <div class="col-md-6"><select id="n-cat" class="form-select"></select></div>
+      <div class="col-md-3"><input id="n-price" type="number" step="0.01" min="0.01" class="form-control" placeholder="Price"></div>
+      <div class="col-md-3"><input id="n-stock" type="number" min="0" class="form-control" placeholder="Stock"></div>
+      <div class="col-12"><textarea id="n-desc" class="form-control" rows="2" placeholder="Description"></textarea></div>
+      <div class="col-12"><input id="n-img" type="file" accept="image/*" class="form-control"></div>
+      <div class="col-12"><button class="btn btn-success" onclick="addProduct()">Add product</button></div>
+    </div></div></div></div>
+</div>
+<div class="card mb-4"><div class="card-body"><h6>Orders</h6><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>#</th><th>Customer</th><th>Total</th><th>Payment</th><th>Status</th></tr></thead><tbody id="orders"></tbody></table></div></div></div>
+<div class="card"><div class="card-body"><h6>Products &amp; stock</h6><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th style="width:170px">Stock</th><th></th></tr></thead><tbody id="products"></tbody></table></div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const $ = id => document.getElementById(id);
+const STATUSES = ["PENDING", "PAID", "SHIPPED", "DELIVERED", "CANCELLED"];
+
+async function load() {
+  if (!requireLogin()) return;
+  try {
+    const me = await apiFetch("/auth/profile/");
+    if (!me.is_staff) { document.querySelector("main").innerHTML = '<div class="alert alert-danger">Admin access only.</div>'; return; }
+    const [s, orders, prods, cats] = await Promise.all([apiFetch("/dashboard/stats/"), apiFetch("/orders/admin/all/"), apiFetch("/products/?page_size=50"), apiFetch("/categories/")]);
+    $("stats").innerHTML = [["Users", s.users, "primary"], ["Products", s.products, "info"], ["Orders", s.orders, "warning"], ["Revenue", money(s.revenue), "success"]]
+      .map(([t, v, c]) => `<div class="col-6 col-md-3"><div class="card text-bg-${c}"><div class="card-body"><div>${t}</div><div class="fs-3 fw-bold">${v}</div></div></div></div>`).join("");
+    $("by-status").innerHTML = Object.entries(s.orders_by_status).map(([k, v]) => `<span class="badge bg-secondary me-1">${esc(k)}: ${v}</span>`).join("") || "No orders yet.";
+    $("low").innerHTML = s.low_stock.map(p => `<div>${esc(p.name)} <span class="badge bg-danger">${p.stock}</span></div>`).join("") || "All good.";
+    $("n-cat").innerHTML = cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+    $("orders").innerHTML = orders.map(o => `<tr><td>${o.id}</td><td>${esc(o.user_email)}</td><td>${money(o.total)}</td><td>${esc(o.payment_status || "-")}</td>
+      <td><select class="form-select form-select-sm" onchange="setStatus(${o.id}, this.value)">${STATUSES.map(x => `<option ${x === o.status ? "selected" : ""}>${x}</option>`).join("")}</select></td></tr>`).join("");
+    $("products").innerHTML = prods.results.map(p => `<tr><td>${esc(p.name)} ${p.is_active ? "" : '<span class="badge bg-secondary">hidden</span>'}</td><td>${esc(p.category_name)}</td><td>${money(p.price)}</td>
+      <td><div class="input-group input-group-sm"><input id="st${p.id}" type="number" min="0" class="form-control" value="${p.stock}"><button class="btn btn-outline-primary" onclick="setStock(${p.id})">Save</button></div></td>
+      <td><button class="btn btn-sm btn-outline-danger" onclick="delProduct(${p.id})"><i class="bi bi-trash"></i></button></td></tr>`).join("");
+  } catch (e) { toast(errMsg(e), "danger"); }
+}
+async function addCategory() { try { await apiFetch("/categories/", { method: "POST", body: JSON.stringify({ name: $("c-name").value.trim() }) }); toast("Category added"); $("c-name").value = ""; load(); } catch (e) { toast(errMsg(e), "danger"); } }
+async function addProduct() {
+  const fd = new FormData();
+  fd.append("name", $("n-name").value.trim()); fd.append("category", $("n-cat").value); fd.append("price", $("n-price").value);
+  fd.append("stock", $("n-stock").value || 0); fd.append("description", $("n-desc").value);
+  if ($("n-img").files[0]) fd.append("image", $("n-img").files[0]);
+  try { await apiFetch("/products/", { method: "POST", body: fd }); toast("Product added"); ["n-name", "n-price", "n-stock", "n-desc", "n-img"].forEach(i => $(i).value = ""); load(); }
+  catch (e) { toast(errMsg(e), "danger"); }
+}
+async function setStock(id) { try { await apiFetch(`/products/${id}/`, { method: "PATCH", body: JSON.stringify({ stock: parseInt($("st" + id).value) }) }); toast("Stock updated"); } catch (e) { toast(errMsg(e), "danger"); } }
+async function delProduct(id) { if (confirm("Delete this product?")) try { await apiFetch(`/products/${id}/`, { method: "DELETE" }); load(); } catch (e) { toast(errMsg(e), "danger"); } }
+async function setStatus(id, s) { try { await apiFetch(`/orders/${id}/status/`, { method: "PATCH", body: JSON.stringify({ status: s }) }); toast("Status updated"); } catch (e) { toast(errMsg(e), "danger"); } }
+load();
+</script>
+{% endblock %}

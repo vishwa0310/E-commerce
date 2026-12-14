@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Profile - ShopEasy{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5"><div class="card"><div class="card-body">
+    <h5>My profile</h5>
+    <label class="form-label small mb-0">Username</label><input id="p-username" class="form-control mb-2" disabled>
+    <label class="form-label small mb-0">Email</label><input id="p-email" class="form-control mb-2" disabled>
+    <label class="form-label small mb-0">First name</label><input id="p-first" class="form-control mb-2">
+    <label class="form-label small mb-0">Last name</label><input id="p-last" class="form-control mb-2">
+    <label class="form-label small mb-0">Phone</label><input id="p-phone" class="form-control mb-3">
+    <button class="btn btn-primary" onclick="saveProfile()">Save profile</button>
+  </div></div></div>
+  <div class="col-lg-7"><div class="card"><div class="card-body">
+    <h5>My addresses</h5>
+    <div id="addr-list" class="mb-3"></div>
+    <h6>Add new address</h6>
+    <div class="row g-2">
+  <div class="col-md-6"><input id="a-name" class="form-control" placeholder="Full name"></div>
+  <div class="col-md-6"><input id="a-phone" class="form-control" placeholder="Phone (10 digits)"></div>
+  <div class="col-12"><input id="a-line1" class="form-control" placeholder="Address line 1"></div>
+  <div class="col-12"><input id="a-line2" class="form-control" placeholder="Address line 2 (optional)"></div>
+  <div class="col-md-4"><input id="a-city" class="form-control" placeholder="City"></div>
+  <div class="col-md-4"><input id="a-state" class="form-control" placeholder="State"></div>
+  <div class="col-md-4"><input id="a-pin" class="form-control" placeholder="Pincode (6 digits)"></div>
+</div>
+    <button class="btn btn-primary btn-sm mt-2" onclick="saveAddress()">Save address</button>
+  </div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const v = id => document.getElementById(id).value.trim();
+async function load() {
+  if (!requireLogin()) return;
+  try {
+    const u = await apiFetch("/auth/profile/"); Auth.user = u; updateNavbar();
+    document.getElementById("p-username").value = u.username; document.getElementById("p-email").value = u.email;
+    document.getElementById("p-first").value = u.first_name; document.getElementById("p-last").value = u.last_name; document.getElementById("p-phone").value = u.phone;
+    loadAddresses();
+  } catch (e) { toast(errMsg(e), "danger"); }
+}
+async function saveProfile() {
+  try { Auth.user = await apiFetch("/auth/profile/", { method: "PATCH", body: JSON.stringify({ first_name: v("p-first"), last_name: v("p-last"), phone: v("p-phone") }) }); updateNavbar(); toast("Profile updated"); }
+  catch (e) { toast(errMsg(e), "danger"); }
+}
+async function loadAddresses() {
+  try {
+    const list = await apiFetch("/addresses/");
+    document.getElementById("addr-list").innerHTML = list.map(a => `<div class="border rounded p-2 mb-2 d-flex justify-content-between">
+      <div><strong>${esc(a.full_name)}</strong> ${a.is_default ? '<span class="badge bg-success">Default</span>' : ""}<br>${esc(a.line1)} ${esc(a.line2)}, ${esc(a.city)}, ${esc(a.state)} - ${esc(a.pincode)}<br>${esc(a.phone)}</div>
+      <div class="d-flex flex-column gap-1">
+        ${a.is_default ? "" : `<button class="btn btn-outline-primary btn-sm" onclick="makeDefault(${a.id})">Make default</button>`}
+        <button class="btn btn-outline-danger btn-sm" onclick="delAddress(${a.id})">Delete</button></div></div>`).join("") || '<div class="text-muted">No addresses yet.</div>';
+  } catch (e) { toast(errMsg(e), "danger"); }
+}
+async function saveAddress() {
+  const body = { full_name: v("a-name"), phone: v("a-phone"), line1: v("a-line1"), line2: v("a-line2"), city: v("a-city"), state: v("a-state"), pincode: v("a-pin") };
+  try { await apiFetch("/addresses/", { method: "POST", body: JSON.stringify(body) }); toast("Address saved"); document.querySelectorAll('[id^="a-"]').forEach(i => i.value = ""); loadAddresses(); }
+  catch (e) { toast(errMsg(e), "danger"); }
+}
+async function makeDefault(id) { try { await apiFetch(`/addresses/${id}/`, { method: "PATCH", body: JSON.stringify({ is_default: true }) }); loadAddresses(); } catch (e) { toast(errMsg(e), "danger"); } }
+async function delAddress(id) { if (confirm("Delete this address?")) try { await apiFetch(`/addresses/${id}/`, { method: "DELETE" }); loadAddresses(); } catch (e) { toast(errMsg(e), "danger"); } }
+load();
+</script>
+{% endblock %}

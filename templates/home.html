@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}ShopEasy - Shop smart. Pay secure.{% endblock %}
+{% block content %}
+
+<!-- HERO -->
+<section class="hero text-center mb-4">
+  <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+  <div class="content">
+    <h1 class="display-4 fade-up d1">Shop smart. Pay secure.</h1>
+    <p class="lead fade-up d2">Discover the latest <span id="rot" class="rot">products</span> at great prices.</p>
+    <div class="fade-up d3">
+      <a href="/products/" class="btn btn-light btn-lg px-4 btn-pulse me-2"><i class="bi bi-bag-check"></i> Shop now</a>
+      <a href="#latest" class="btn btn-outline-light btn-lg px-4">Latest products</a>
+    </div>
+  </div>
+</section>
+
+<!-- OFFER TICKER -->
+<div class="ticker mb-4 reveal">
+  <div class="track">
+    <span><i class="bi bi-lightning-charge-fill"></i> Fresh arrivals every week</span>
+    <span><i class="bi bi-truck"></i> Fast delivery across India</span>
+    <span><i class="bi bi-shield-check"></i> 100% secure payments with Razorpay</span>
+    <span><i class="bi bi-arrow-repeat"></i> Easy cancellation for unpaid orders</span>
+    <span><i class="bi bi-lightning-charge-fill"></i> Fresh arrivals every week</span>
+    <span><i class="bi bi-truck"></i> Fast delivery across India</span>
+    <span><i class="bi bi-shield-check"></i> 100% secure payments with Razorpay</span>
+    <span><i class="bi bi-arrow-repeat"></i> Easy cancellation for unpaid orders</span>
+  </div>
+</div>
+
+<!-- TRUST BADGES -->
+<div class="row g-3 mb-5">
+  <div class="col-6 col-md-3 reveal"><div class="trust"><i class="bi bi-truck"></i><div class="fw-semibold mt-2">Fast Delivery</div><small class="text-muted">Quick shipping</small></div></div>
+  <div class="col-6 col-md-3 reveal"><div class="trust"><i class="bi bi-shield-lock"></i><div class="fw-semibold mt-2">Secure Payment</div><small class="text-muted">Razorpay protected</small></div></div>
+  <div class="col-6 col-md-3 reveal"><div class="trust"><i class="bi bi-arrow-counterclockwise"></i><div class="fw-semibold mt-2">Easy Cancel</div><small class="text-muted">Stock restored</small></div></div>
+  <div class="col-6 col-md-3 reveal"><div class="trust"><i class="bi bi-headset"></i><div class="fw-semibold mt-2">Support</div><small class="text-muted">We are here to help</small></div></div>
+</div>
+
+<!-- CATEGORIES -->
+<h4 class="section-title reveal">Shop by category</h4>
+<div id="cats" class="row g-3 mb-5"></div>
+
+<!-- LATEST PRODUCTS -->
+<h4 class="section-title reveal" id="latest">Latest products</h4>
+<div id="grid" class="row g-3 mb-5"><div class="text-muted">Loading...</div></div>
+
+<!-- STATS -->
+<section class="stats p-4 mb-5 reveal">
+  <div class="row text-center g-3">
+    <div class="col-4"><div class="num" id="st-products" data-to="0">0</div><div>Products</div></div>
+    <div class="col-4"><div class="num" id="st-cats" data-to="0">0</div><div>Categories</div></div>
+    <div class="col-4"><div class="num"><i class="bi bi-shield-check"></i></div><div>Secure checkout</div></div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta p-5 text-center mb-2 reveal">
+  <h3 class="fw-bold">Get updates on new arrivals</h3>
+  <p>Enter your email (demo form: nothing is saved).</p>
+  <div class="row justify-content-center"><div class="col-md-6">
+    <div class="input-group input-group-lg">
+      <input id="news-email" type="email" class="form-control" placeholder="you@example.com">
+      <button class="btn btn-dark" onclick="subscribe()">Subscribe</button>
+    </div>
+  </div></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* ---------- scroll reveal ---------- */
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("show"); io.unobserve(e.target); } });
+}, { threshold: 0.12 });
+const observe = el => io.observe(el);
+document.querySelectorAll(".reveal").forEach(observe);
+
+/* ---------- rotating word in hero ---------- */
+const words = ["products", "offers", "gadgets", "fashion", "deals"];
+let wi = 0;
+const rot = document.getElementById("rot");
+setInterval(() => {
+  rot.classList.add("out");
+  setTimeout(() => { wi = (wi + 1) % words.length; rot.textContent = words[wi]; rot.classList.remove("out"); }, 300);
+}, 2200);
+
+/* ---------- count-up numbers ---------- */
+function countUp(el, to) {
+  if (!to) { el.textContent = "0"; return; }
+  let n = 0; const step = Math.max(1, Math.ceil(to / 40));
+  const t = setInterval(() => { n = Math.min(to, n + step); el.textContent = n; if (n >= to) clearInterval(t); }, 35);
+}
+
+/* ---------- category icons ---------- */
+const ICONS = [["electr", "bi-phone"], ["fashion", "bi-handbag"], ["home", "bi-house-heart"], ["kitchen", "bi-cup-hot"],
+               ["book", "bi-book"], ["sport", "bi-trophy"], ["beauty", "bi-stars"], ["toy", "bi-controller"], ["grocer", "bi-basket"]];
+function iconFor(name) {
+  const n = name.toLowerCase();
+  const m = ICONS.find(([k]) => n.includes(k));
+  return m ? m[1] : "bi-tag";
+}
+
+function subscribe() {
+  const el = document.getElementById("news-email");
+  if (!el.value.includes("@")) { toast("Please enter a valid email.", "warning"); return; }
+  toast("Thanks for subscribing! (demo)"); el.value = "";
+}
+
+/* ---------- load data ---------- */
+(async () => {
+  await loadWishIds();
+  try {
+    const cats = await apiFetch("/categories/");
+    document.getElementById("cats").innerHTML = cats.map(c =>
+      `<div class="col-6 col-md-3 reveal"><a class="cat-card" href="/products/?category=${esc(c.slug)}"><i class="bi ${iconFor(c.name)}"></i><div class="fw-semibold">${esc(c.name)}</div></a></div>`
+    ).join("") || '<div class="text-muted">No categories yet.</div>';
+    document.querySelectorAll("#cats .reveal").forEach((el, i) => { el.style.transitionDelay = (i * 0.08) + "s"; observe(el); });
+
+    const data = await apiFetch("/products/?page_size=8");
+    const grid = document.getElementById("grid");
+    grid.innerHTML = data.results.map(productCard).join("") || '<div class="text-muted">No products yet. Add some from the admin dashboard.</div>';
+    grid.querySelectorAll(":scope > div").forEach((el, i) => { el.classList.add("reveal"); el.style.transitionDelay = (i * 0.07) + "s"; observe(el); });
+
+    countUp(document.getElementById("st-products"), data.count);
+    countUp(document.getElementById("st-cats"), cats.length);
+  } catch (e) { toast(errMsg(e), "danger"); }
+})();
+</script>
+{% endblock %}

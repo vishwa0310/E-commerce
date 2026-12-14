@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Register - ShopEasy{% endblock %}
+{% block content %}
+<div class="row justify-content-center"><div class="col-md-6"><div class="card shadow-sm"><div class="card-body p-4">
+  <h4 class="mb-3">Create account</h4>
+  <div id="err" class="alert alert-danger d-none"></div>
+  <div class="row g-2">
+    <div class="col-6"><input id="first_name" class="form-control" placeholder="First name"></div>
+    <div class="col-6"><input id="last_name" class="form-control" placeholder="Last name"></div>
+    <div class="col-12"><input id="username" class="form-control" placeholder="Username"></div>
+    <div class="col-12"><input id="email" type="email" class="form-control" placeholder="Email"></div>
+    <div class="col-12"><input id="phone" class="form-control" placeholder="Phone (10 digits)"></div>
+    <div class="col-6"><input id="password" type="password" class="form-control" placeholder="Password"></div>
+    <div class="col-6"><input id="password2" type="password" class="form-control" placeholder="Confirm password"></div>
+  </div>
+  <button id="btn" class="btn btn-primary w-100 mt-3" onclick="doRegister()">Register</button>
+  <p class="mt-3 mb-0 text-center">Already registered? <a href="/login/">Login</a></p>
+</div></div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function doRegister() {
+  const err = document.getElementById("err"), btn = document.getElementById("btn");
+  err.classList.add("d-none"); btn.disabled = true;
+  const body = {};
+  ["first_name", "last_name", "username", "email", "phone", "password", "password2"].forEach(k => body[k] = document.getElementById(k).value.trim());
+  try {
+    const d = await apiFetch("/auth/register/", { method: "POST", body: JSON.stringify(body) });
+    Auth.save(d.tokens); Auth.user = d.user; location.href = "/";
+  } catch (e) { err.textContent = errMsg(e); err.classList.remove("d-none"); btn.disabled = false; }
+}
+</script>
+{% endblock %}
